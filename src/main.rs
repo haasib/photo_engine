@@ -1,52 +1,36 @@
-use image::ImageFormat;
-use std::fs;
-use std::io::Cursor;
+use photo_engine::{compress_to_target_size, CompressionError};
 
 fn main() {
-    let input = "assets/input.jpg";
-    let output = "assets/output.jpg";
-    let target_kb = 100;
-    let target_bytes = target_kb * 1024;
+    let input_path = "assets/image-1007.jpg".to_string();
+    let output_path = "assets/image-1007-output.jpg".to_string();
+    let target_bytes = 100 * 1024;
 
-    compress_to_target_size(input, output, target_bytes);
-}
+    println!("Starting compression...");
+    println!("Input: {}", input_path);
+    println!("Target: {} KB", target_bytes / 1024);
 
-fn compress_to_target_size(input: &str, output: &str, target_bytes: u64) {
-    let img = image::open(input).expect("Failed to open image");
+    match compress_to_target_size(input_path, output_path.clone(), target_bytes) {
+        Ok(result) => {
+            let lower = target_bytes * 95 / 100;
+            let upper = target_bytes * 105 / 100;
+            let in_band = result.final_size_bytes >= lower && result.final_size_bytes <= upper;
 
-    let mut best_diff = u64::MAX;
-    let mut best_buffer: Vec<u8> = Vec::new();
-
-    let mut quality: u8 = 90;
-
-    while quality > 5 {
-        let mut buffer: Vec<u8> = Vec::new();
-        let mut cursor = Cursor::new(&mut buffer);
-
-        img.write_to(&mut cursor, ImageFormat::Jpeg)
-            .expect("encode failed");
-
-        let size = buffer.len() as u64;
-
-        let diff = if size > target_bytes {
-            size - target_bytes
-        } else {
-            target_bytes - size
-        };
-
-        if diff < best_diff {
-            best_diff = diff;
-            best_buffer = buffer.clone();
+            println!("\n=== Compression Result ===");
+            println!("Final Size: {} bytes", result.final_size_bytes);
+            println!("Quality Used: {}", result.quality_used);
+            println!("Dimensions: {}x{}", result.width, result.height);
+            println!("Compression Ratio: {:.2}", result.compression_ratio);
+            println!("Time: {} ms", result.processing_time_ms);
+            println!("Within ±5% band: {}", in_band);
+            println!("Output saved to: {}", output_path);
         }
-
-        if size > target_bytes {
-            quality -= 10;
-        } else {
-            break;
+        Err(CompressionError::TargetUnreachable { target }) => {
+            eprintln!("Failed: target {target} bytes unreachable");
+            std::process::exit(1);
+        }
+        Err(err) => {
+            eprintln!("Failed: {err}");
+            std::process::exit(1);
         }
     }
-
-    fs::write(output, best_buffer).expect("write failed");
-
-    println!("Done! Output saved to {}", output);
 }
